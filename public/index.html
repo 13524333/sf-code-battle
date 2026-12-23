@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SF 編程對戰（線上連機版）</title>
+  <style>
+    body { margin: 0; background: #090d16; color: #f1f5f9; font-family: system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; padding: 14px; gap: 10px; }
+    canvas { max-width: 100%; background: linear-gradient(#1e293b 0%, #0f172a 75%, #334155 75%, #1e293b 100%); border: 2px solid #f59e0b; border-radius: 10px; }
+    .panel { display: flex; gap: 10px; width: 800px; max-width: 100%; flex-wrap: wrap; }
+    textarea { flex: 1; min-width: 280px; height: 120px; background: #111827; color: #86efac; border: 1px solid #374151; border-radius: 8px; padding: 10px; font-family: monospace; }
+    .side { display: flex; flex-direction: column; gap: 8px; min-width: 210px; }
+    button { padding: 9px 14px; border: 0; border-radius: 8px; font-weight: 700; cursor: pointer; }
+    .send { background: #22c55e; color: #052e16; }
+    .reset { background: #38bdf8; color: #082f49; }
+    .hud { font-size: 13px; color: #cbd5e1; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <canvas id="c" width="800" height="340"></canvas>
+  <div class="panel">
+    <textarea id="code">FWD
+FWD
+PUNCH
+KICK
+HADOUKEN
+BLOCK</textarea>
+    <div class="side">
+      <button class="send" onclick="sendScript()">送出連招</button>
+      <button class="reset" onclick="resetMatch()">重設對局</button>
+      <div class="hud" id="hud">連線中...</div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+    const canvas = document.getElementById("c");
+    const ctx = canvas.getContext("2d");
+    let mySlot = null;
+    let latestState = null;
+
+    socket.on("joined", ({ slot }) => {
+      mySlot = slot;
+    });
+
+    socket.on("full", () => {
+      document.getElementById("hud").textContent = "房間已滿（目前 2 人對戰），請稍後再試。";
+    });
+
+    socket.on("state", (state) => {
+      latestState = state;
+      render();
+    });
+
+    function sendScript() {
+      const lines = document.getElementById("code").value.split(/\n/);
+      socket.emit("submitScript", lines);
+    }
+
+    function resetMatch() {
+      socket.emit("resetMatch");
+    }
+
+    function drawBar(x, y, hp, meter, label, color) {
+      ctx.fillStyle = "#1f2937";
+      ctx.fillRect(x, y, 320, 20);
+      ctx.fillStyle = color;
+      ctx.fillRect(x, y, 320 * Math.max(0, hp / 100), 20);
+      ctx.strokeStyle = "#e5e7eb";
+      ctx.strokeRect(x, y, 320, 20);
+
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(x, y + 24, 320, 8);
+      ctx.fillStyle = "#facc15";
+      ctx.fillRect(x, y + 24, 320 * Math.max(0, meter / 100), 8);
+
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "12px sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText(label, x + 6, y + 14);
+    }
+
+    function render() {
+      if (!latestState) return;
+      const floorY = latestState.floorY || 285;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      const [p0, p1] = latestState.players || [];
+      if (p0) drawBar(24, 18, p0.hp, p0.meter, `${p0.name} (佇列 ${p0.queueLen})`, "#ef4444");
+      if (p1) drawBar(456, 18, p1.hp, p1.meter, `${p1.name} (佇列 ${p1.queueLen})`, "#38bdf8");
+
+      [p0, p1].forEach((f, idx) => {
+        if (!f) return;
+        ctx.fillStyle = f.ko ? "#6b7280" : idx === 0 ? "#f87171" : "#60a5fa";
+        ctx.fillRect(f.x - 20, floorY - 80, 40, 80);
+        if (f.blocking) {
+          ctx.strokeStyle = "#93c5fd";
+          ctx.lineWidth = 4;
+          ctx.strokeRect(f.x - 26, floorY - 86, 52, 90);
+        }
+        ctx.fillStyle = "#facc15";
+        ctx.font = "12px monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(f.action, f.x, floorY - 94);
+      });
+
+      for (const pr of latestState.projectiles || []) {
+        ctx.beginPath();
+        ctx.arc(pr.x, floorY - 38, 16, 0, Math.PI * 2);
+        ctx.fillStyle = "#38bdf8";
+        ctx.fill();
+      }
+
+      const roleText = mySlot === null ? "觀戰中" : `你是 P${mySlot + 1}`;
+      document.getElementById("hud").textContent =
+        `${roleText}｜指令：FWD / BACK / PUNCH / KICK / HADOUKEN(30氣) / BLOCK`;
+    }
+  </script>
+</body>
+</html>
